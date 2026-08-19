@@ -9,6 +9,15 @@ import TaskRoutes from "./routes/taskRoutes.js";
 dotenv.config();
 
 const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+if (!process.env.MONGO_URI) {
+  throw new Error("MONGO_URI is not configured. Add it to server/.env.");
+}
+
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET is not configured. Add it to server/.env.");
+}
 
 // Middlewares
 app.use(cors());
@@ -24,15 +33,33 @@ app.use("/api/employees", employeeRoutes);
 app.use("/api/task", TaskRoutes);
 
 // MongoDB Connection
-mongoose
-  .connect(process.env.MONGO_URI, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
-  })
-  .then(() => {
-    console.log("MongoDB Connected");
-    app.listen(process.env.PORT, () => {
-      console.log(`Server running on port ${process.env.PORT}`);
+const startServer = async () => {
+  try {
+    const connectionTimeout = new Promise((_, reject) => {
+      setTimeout(
+        () => reject(new Error("MongoDB connection timed out after 10 seconds")),
+        10_000
+      );
     });
-  })
-  .catch((err) => console.error(err));
+
+    await Promise.race([
+      mongoose.connect(process.env.MONGO_URI, {
+        serverSelectionTimeoutMS: 10_000,
+      }),
+      connectionTimeout,
+    ]);
+
+    console.log("MongoDB Connected");
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Unable to connect to MongoDB:", error.message);
+    console.error(
+      "Verify MONGO_URI, the Atlas database user credentials, and that your current IP address is allowed in Atlas Network Access."
+    );
+    process.exit(1);
+  }
+};
+
+startServer();
